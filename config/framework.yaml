@@ -1,0 +1,47 @@
+# RedTeam Framework — Default Configuration
+# Edit this file to customize your deployment.
+# All values can also be overridden via environment variables: RTF_<KEY_UPPER>
+
+# ── Paths ──────────────────────────────────────────────────────────────
+base_dir: ~/redteam-lab
+tools_dir: ~/redteam-lab/tools
+wordlists_dir: ~/redteam-lab/wordlists
+payloads_dir: ~/redteam-lab/payloads
+labs_dir: ~/redteam-lab/labs
+data_dir: ~/redteam-lab/data
+logs_dir: ~/redteam-lab/logs
+scripts_dir: ~/redteam-lab/scripts
+config_dir: ~/redteam-lab/config
+
+# ── Database ───────────────────────────────────────────────────────────
+db_path: ~/redteam-lab/data/framework.db
+tool_registry_path: ~/redteam-lab/data/tool_registry.json
+vuln_db_path: ~/redteam-lab/data/vuln_db.json
+
+# ── API Server ─────────────────────────────────────────────────────────
+api_host: "0.0.0.0"
+api_port: 8000
+api_secret_key: "CHANGE_ME_IN_PRODUCTION"
+api_debug: false
+
+# ── Web Dashboard ──────────────────────────────────────────────────────
+dashboard_host: "0.0.0.0"
+dashboard_port: 5000
+
+# ── Scheduler ──────────────────────────────────────────────────────────
+scheduler_max_workers: 10
+scheduler_default_timeout: 3600
+
+# ── Logging ────────────────────────────────────────────────────────────
+log_level: INFO
+log_file: ~/redteam-lab/logs/framework.log
+
+# ── External API Keys (fill in your own) ──────────────────────────────
+shodan_api_key: ""
+censys_api_id: ""
+censys_api_secret: ""
+virustotal_api_key: ""
+hunter_api_key: ""
+
+# ── Go binary path ─────────────────────────────────────────────────────
+go_bin_dir: ~/go/bin

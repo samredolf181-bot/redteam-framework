@@ -1,0 +1,87 @@
+version: "3.9"
+
+services:
+
+  # ── REST API ────────────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: python rtf.py api --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ./config:/app/config
+      - ./tools:/app/tools
+    environment:
+      - RTF_API_HOST=0.0.0.0
+      - RTF_API_PORT=8000
+      - RTF_DB_PATH=/app/data/framework.db
+      - RTF_LOG_FILE=/app/logs/framework.log
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ── Web Dashboard ───────────────────────────────────────────────
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: python rtf.py dashboard --host 0.0.0.0 --port 5000
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ./config:/app/config
+    environment:
+      - RTF_DASHBOARD_HOST=0.0.0.0
+      - RTF_DASHBOARD_PORT=5000
+      - RTF_API_HOST=api
+      - RTF_API_PORT=8000
+      - RTF_DB_PATH=/app/data/framework.db
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  # ── Neo4j (for BloodHound) ──────────────────────────────────────
+  neo4j:
+    image: neo4j:5.18
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    environment:
+      - NEO4J_AUTH=neo4j/bloodhound
+      - NEO4J_PLUGINS=["apoc"]
+    volumes:
+      - neo4j_data:/data
+    restart: unless-stopped
+
+  # ── Redis (caching / pub-sub) ───────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+
+  # ── PostgreSQL (optional extended storage) ─────────────────────
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_DB=rtf
+      - POSTGRES_USER=rtf
+      - POSTGRES_PASSWORD=rtf_secret
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+volumes:
+  neo4j_data:
+  pg_data:
