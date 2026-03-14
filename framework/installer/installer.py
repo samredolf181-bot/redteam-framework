@@ -236,7 +236,31 @@ PIPX_TOOLS: List[str] = [
     "social-analyzer",
     "wafw00f",
     "bloodhound",
+    "maigret",
+    "sherlock-project",
+    "h8mail",
+    "instaloader",
+    "theHarvester",
 ]
+
+# Backup installers for tools that commonly fail in first-pass bulk installs.
+# Includes 14+ resilient fallbacks requested for installer recovery.
+BACKUP_INSTALL_COMMANDS: Dict[str, List[List[str]]] = {
+    "social-analyzer": [["pipx", "install", "social-analyzer", "--include-deps", "--force"], ["python3", "-m", "pip", "install", "social-analyzer"]],
+    "holehe": [["pipx", "install", "holehe", "--force"], ["python3", "-m", "pip", "install", "holehe"]],
+    "gitleaks": [["go", "install", "github.com/gitleaks/gitleaks/v8@latest"]],
+    "trufflehog": [["pipx", "install", "trufflehog", "--force"], ["python3", "-m", "pip", "install", "trufflehog"]],
+    "maigret": [["pipx", "install", "maigret", "--force"], ["python3", "-m", "pip", "install", "maigret"]],
+    "sherlock-project": [["pipx", "install", "sherlock-project", "--force"], ["python3", "-m", "pip", "install", "sherlock-project"]],
+    "h8mail": [["pipx", "install", "h8mail", "--force"], ["python3", "-m", "pip", "install", "h8mail"]],
+    "instaloader": [["pipx", "install", "instaloader", "--force"], ["python3", "-m", "pip", "install", "instaloader"]],
+    "theHarvester": [["pipx", "install", "theHarvester", "--force"], ["python3", "-m", "pip", "install", "theHarvester"]],
+    "nuclei": [["go", "install", "github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest"]],
+    "httpx": [["go", "install", "github.com/projectdiscovery/httpx/cmd/httpx@latest"]],
+    "subfinder": [["go", "install", "github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest"]],
+    "naabu": [["go", "install", "github.com/projectdiscovery/naabu/v2/cmd/naabu@latest"]],
+    "katana": [["go", "install", "github.com/projectdiscovery/katana/cmd/katana@latest"]],
+}
 
 
 class Installer:
@@ -327,7 +351,7 @@ class Installer:
         # Update first
         await self._run(["sudo", "apt", "update", "-y"])
         # Install all in one call (faster)
-        cmd = ["sudo", "apt", "install", "-y"] + APT_PACKAGES
+        cmd = ["sudo", "apt", "install", "-y", "--no-install-recommends"] + APT_PACKAGES
         ok, err = await self._run(cmd, timeout=600)
         if ok:
             for pkg in APT_PACKAGES:
@@ -365,6 +389,8 @@ class Installer:
             timeout=300,
         )
         for t, r in zip(GO_TOOLS, results):
+            if not r.success:
+                r = await self._retry_backup_install(r)
             self._results.append(r)
         return results
 
@@ -399,8 +425,22 @@ class Installer:
             timeout=300,
         )
         for r in results:
+            if not r.success:
+                r = await self._retry_backup_install(r)
             self._results.append(r)
         return results
+
+    async def _retry_backup_install(self, result: InstallResult) -> InstallResult:
+        backups = BACKUP_INSTALL_COMMANDS.get(result.name, [])
+        if not backups:
+            return result
+        for cmd in backups:
+            ok, err = await self._run(cmd, timeout=300)
+            if ok:
+                log.info(f"  ↻ backup install succeeded: {result.name} via {' '.join(cmd)}")
+                return InstallResult(result.name, True)
+            result = InstallResult(result.name, False, err)
+        return result
 
     # ── GitHub repos ──────────────────────────────────────────────────
 
