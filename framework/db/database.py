@@ -184,10 +184,14 @@ class Database:
     def get_job(self, job_id: str) -> Optional[Dict[str, Any]]:
         return self.fetchone("SELECT * FROM jobs WHERE id=?", (job_id,))
 
-    def list_jobs(self, limit: int = 100) -> List[Dict[str, Any]]:
+    def list_jobs(self, limit: int = 100, offset: int = 0) -> List[Dict[str, Any]]:
         return self.fetchall(
-            "SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?", (limit,)
+            "SELECT * FROM jobs ORDER BY created_at DESC LIMIT ? OFFSET ?", (limit, offset)
         )
+
+    def count_jobs(self) -> int:
+        row = self.fetchone("SELECT COUNT(*) AS count FROM jobs")
+        return int(row["count"]) if row else 0
 
     # ── findings ─────────────────────────────────────────────────────
     def add_finding(
@@ -218,6 +222,7 @@ class Database:
         job_id: Optional[str] = None,
         severity: Optional[str] = None,
         limit: int = 500,
+        offset: int = 0,
     ) -> List[Dict[str, Any]]:
         clauses, params = [], []
         if job_id:
@@ -227,11 +232,27 @@ class Database:
             clauses.append("severity=?")
             params.append(severity)
         where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
-        params.append(limit)
+        params.extend([limit, offset])
         return self.fetchall(
-            f"SELECT * FROM findings {where} ORDER BY created_at DESC LIMIT ?",
+            f"SELECT * FROM findings {where} ORDER BY created_at DESC LIMIT ? OFFSET ?",
             tuple(params),
         )
+
+    def count_findings(
+        self,
+        job_id: Optional[str] = None,
+        severity: Optional[str] = None,
+    ) -> int:
+        clauses, params = [], []
+        if job_id:
+            clauses.append("job_id=?")
+            params.append(job_id)
+        if severity:
+            clauses.append("severity=?")
+            params.append(severity)
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        row = self.fetchone(f"SELECT COUNT(*) AS count FROM findings {where}", tuple(params))
+        return int(row["count"]) if row else 0
 
     # ── targets ──────────────────────────────────────────────────────
     def add_target(self, value: str, type_: str = "domain", tags: str = "") -> None:
@@ -240,8 +261,15 @@ class Database:
             (value, type_, tags),
         )
 
-    def list_targets(self) -> List[Dict[str, Any]]:
-        return self.fetchall("SELECT * FROM targets ORDER BY created_at DESC")
+    def list_targets(self, limit: int = 500, offset: int = 0) -> List[Dict[str, Any]]:
+        return self.fetchall(
+            "SELECT * FROM targets ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            (limit, offset),
+        )
+
+    def count_targets(self) -> int:
+        row = self.fetchone("SELECT COUNT(*) AS count FROM targets")
+        return int(row["count"]) if row else 0
 
     # ── tool registry ────────────────────────────────────────────────
     def upsert_tool(self, name: str, **kwargs: Any) -> None:

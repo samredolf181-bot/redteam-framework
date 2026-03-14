@@ -51,6 +51,15 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(config.get("api_port"), 9999)
         del os.environ["RTF_API_PORT"]
 
+    def test_list_env_override(self):
+        os.environ["RTF_API_KEYS"] = "alpha,beta"
+        from framework.core.config import Config
+        Config._instance = None
+        from framework.core.config import config
+        config.load()
+        self.assertEqual(config.get("api_keys"), ["alpha", "beta"])
+        del os.environ["RTF_API_KEYS"]
+
     def test_as_dict(self):
         from framework.core.config import config
         config.load()
@@ -118,6 +127,15 @@ class TestDatabase(unittest.TestCase):
         jobs = self.db.list_jobs(limit=10)
         self.assertGreaterEqual(len(jobs), 5)
 
+    def test_list_jobs_with_offset(self):
+        for i in range(6):
+            self.db.create_job(f"joff{i}", f"job_{i}", "test/path", {})
+        first_page = self.db.list_jobs(limit=3, offset=0)
+        second_page = self.db.list_jobs(limit=3, offset=3)
+        self.assertEqual(len(first_page), 3)
+        self.assertEqual(len(second_page), 3)
+        self.assertNotEqual({j["id"] for j in first_page}, {j["id"] for j in second_page})
+
     def test_add_and_list_findings(self):
         self.db.create_job("job_find", "find_job", "recon/test", {})
         self.db.add_finding(
@@ -139,6 +157,23 @@ class TestDatabase(unittest.TestCase):
         self.db.add_finding("job_sev", "b.com", "Info Finding", severity="info")
         critical = self.db.list_findings(severity="critical")
         self.assertTrue(all(f["severity"] == "critical" for f in critical))
+
+    def test_findings_pagination(self):
+        self.db.create_job("job_pag", "pag_job", "recon/test", {})
+        for i in range(8):
+            self.db.add_finding("job_pag", f"t{i}.com", f"Finding {i}", severity="low")
+        first_page = self.db.list_findings(job_id="job_pag", limit=5, offset=0)
+        second_page = self.db.list_findings(job_id="job_pag", limit=5, offset=5)
+        self.assertEqual(len(first_page), 5)
+        self.assertEqual(len(second_page), 3)
+
+    def test_count_helpers(self):
+        self.db.create_job("job_count", "count_job", "recon/test", {})
+        self.db.add_finding("job_count", "count.com", "Count Finding")
+        self.db.add_target("count.com", "domain")
+        self.assertGreaterEqual(self.db.count_jobs(), 1)
+        self.assertGreaterEqual(self.db.count_findings(), 1)
+        self.assertGreaterEqual(self.db.count_targets(), 1)
 
     def test_targets(self):
         self.db.add_target("example.com", "domain", "test")
