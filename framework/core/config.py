@@ -40,6 +40,7 @@ _DEFAULTS: Dict[str, Any] = {
     "api_host": "0.0.0.0",
     "api_port": 8000,
     "api_secret_key": "CHANGE_ME_IN_PRODUCTION",
+    "api_keys": [],
     "api_debug": False,
 
     # Dashboard
@@ -170,6 +171,17 @@ class Config:
     @staticmethod
     def _coerce(value: str, reference: Any) -> Any:
         """Cast a string env var to the type of the reference value."""
+        if isinstance(reference, list):
+            raw = value.strip()
+            if not raw:
+                return []
+            if raw.startswith("["):
+                try:
+                    parsed = json.loads(raw)
+                    return parsed if isinstance(parsed, list) else [value]
+                except json.JSONDecodeError:
+                    return [part.strip() for part in value.split(",") if part.strip()]
+            return [part.strip() for part in value.split(",") if part.strip()]
         if isinstance(reference, bool):
             return value.lower() in ("1", "true", "yes")
         if isinstance(reference, int):
