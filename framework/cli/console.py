@@ -99,6 +99,7 @@ class RTFConsole(cmd.Cmd):
         self._active_module = None
         self._active_module_path: Optional[str] = None
         self._active_options: Dict[str, Any] = {}
+        self._global_options: Dict[str, Any] = {}
         self._loop: Optional[asyncio.AbstractEventLoop] = None
 
     # ── startup ────────────────────────────────────────────────────────
@@ -139,6 +140,9 @@ class RTFConsole(cmd.Cmd):
             self._active_module = cls()
             self._active_module_path = path
             self._active_options = {}
+            if self._global_options:
+                self._active_module.set_options(self._global_options)
+                self._active_options.update(self._global_options)
             meta = self._active_module.info()
             _con.print(f"[bold green]Using module:[/bold green] {path}")
             _con.print(f"[dim]{meta.get('description', '')}[/dim]")
@@ -174,8 +178,75 @@ class RTFConsole(cmd.Cmd):
         except Exception as exc:
             _con.print(f"[red]Error:[/red] {exc}")
 
+
+    def do_unset(self, arg: str):
+        """unset <option> — remove an option on active module"""
+        if not self._active_module:
+            _con.print("[yellow]No module selected. Use 'use <module>'[/yellow]")
+            return
+        key = arg.strip()
+        if not key:
+            _con.print("[red]Usage: unset <option>[/red]")
+            return
+        self._active_options.pop(key, None)
+        try:
+            self._active_module._options.pop(key, None)  # type: ignore[attr-defined]
+        except Exception:
+            pass
+        _con.print(f"[yellow]unset[/yellow] {key}")
+
+    def do_setg(self, arg: str):
+        """setg <option> <value> — set global option"""
+        parts = arg.split(None, 1)
+        if len(parts) != 2:
+            _con.print("[red]Usage: setg <option> <value>[/red]")
+            return
+        key, val = parts
+        self._global_options[key] = val
+        if self._active_module:
+            try:
+                self._active_module.set(key, val)
+                self._active_options[key] = val
+            except Exception:
+                pass
+        _con.print(f"[green]global[/green] {key} => {val}")
+
+    def do_unsetg(self, arg: str):
+        """unsetg <option> — unset global option"""
+        key = arg.strip()
+        if not key:
+            _con.print("[red]Usage: unsetg <option>[/red]")
+            return
+        self._global_options.pop(key, None)
+        _con.print(f"[yellow]global unset[/yellow] {key}")
+
+    def do_status(self, _arg: str):
+        """status — metasploit-style quick dashboard"""
+        mods = len(module_loader.list_modules())
+        tools_total = len(tool_registry.list_all())
+        tools_installed = len(tool_registry.list_installed())
+        jobs = db.list_jobs(limit=5)
+        _con.print(f"[bold]Modules:[/bold] {mods}  [bold]Tools:[/bold] {tools_installed}/{tools_total}")
+        if self._active_module_path:
+            _con.print(f"[bold]Active Module:[/bold] {self._active_module_path}")
+        if self._global_options:
+            _con.print(f"[bold]Global Options:[/bold] {self._global_options}")
+        _con.print("[bold]Recent Jobs:[/bold]")
+        for j in jobs:
+            _con.print(f"  {j.get('id','')[:8]}  {j.get('name','')}  {j.get('status','')}")
+
+    def do_history(self, _arg: str):
+        """history — show local console history"""
+        try:
+            import readline
+            count = readline.get_current_history_length()
+            for i in range(1, count + 1):
+                _con.print(f"  {i:4}  {readline.get_history_item(i)}")
+        except Exception:
+            _con.print("[dim]History not available in this shell.[/dim]")
+
     def do_show(self, arg: str):
-        """show options|modules|categories|findings|jobs"""
+        """show options|modules|categories|findings|jobs|all"""
         arg = arg.strip().lower()
         if arg in ("", "options"):
             self._show_options()
@@ -187,8 +258,11 @@ class RTFConsole(cmd.Cmd):
             self._show_findings()
         elif arg == "jobs":
             self._show_jobs()
+        elif arg == "all":
+            self._show_categories()
+            self._show_modules()
         else:
-            _con.print("[red]Usage: show [options|modules|categories|findings|jobs][/red]")
+            _con.print("[red]Usage: show [options|modules|categories|findings|jobs|all][/red]")
 
     def _show_options(self):
         if not self._active_module:
@@ -468,6 +542,19 @@ class RTFConsole(cmd.Cmd):
         return True
 
     do_quit = do_exit
+
+    def do_help(self, arg: str):
+        if arg.strip():
+            return super().do_help(arg)
+        _con.print("""
+[bold red]RTF Console Quick Help[/bold red]
+  use <module>            set <opt> <val>         unset <opt>
+  setg <opt> <val>        unsetg <opt>            show options|modules|all
+  run / exploit           search <query>          info <module>
+  workflows               run_workflow <name>     jobs/findings
+  tools [--missing]       install <tool>          status
+  history                 reload                  quit/exit
+""")
 
     def default(self, line: str):
         _con.print(f"[red]Unknown command:[/red] {line}  (type 'help' for commands)")

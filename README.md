@@ -93,6 +93,9 @@ python rtf.py install --skip-apt --skip-rust --categories recon,web,osint
 python rtf.py console
 ```
 
+Console upgrades include metasploit-style global options (`setg`/`unsetg`), quick `status`, `history`,
+`show all`, and improved command help.
+
 ### Start the REST API
 ```bash
 python rtf.py api --port 8000
@@ -140,7 +143,7 @@ docker-compose up -d
 | Category           | Modules                                      |
 |--------------------|----------------------------------------------|
 | `recon`            | subdomain_enum, port_scan, nuclei_scan       |
-| `osint`            | username_enum, email_harvest                 |
+| `osint`            | username_enum, email_harvest, identity_fusion |
 | `active_directory` | bloodhound_collect, kerberoast, asreproast   |
 | `cloud`            | aws_enum                                     |
 | `web`              | dir_fuzz, xss_scan, sqli_scan                |
@@ -241,6 +244,12 @@ curl -X POST http://localhost:8000/workflows/full_recon/run \
 | GET    | `/scheduler/jobs`                 | Scheduler job list           |
 | DELETE | `/scheduler/jobs/{id}`            | Cancel a scheduled job       |
 
+### API hardening + scaling improvements
+
+- **Versioned API namespace**: all endpoints are also available under `/api/v1/...` for forward-compatible clients.
+- **Optional API key auth**: set `api_keys` in config (or `RTF_API_KEYS=key1,key2`) and provide `X-API-Key` in requests.
+- **Consistent pagination envelopes** on jobs/findings/targets endpoints with `limit`, `offset`, `total`, and `has_more`.
+
 ---
 
 ## Tool Registry (70+ Tools)
@@ -266,6 +275,18 @@ python -m pytest tests/ -v
 # or
 python tests/test_framework.py
 ```
+
+## Expansion planning
+
+- `REPOSITORY_UPGRADE_IDEAS.md` → prioritized improvement backlog.
+- `ENTERPRISE_EXPANSION_BLUEPRINT.md` → phased enterprise-scale expansion blueprint.
+- `SOCMINT_IDENTITY_OPERATIONS_GUIDE.md` → combined SOCMINT toolset + staged identity investigation methodology.
+
+## Installer resilience improvements
+
+- Added fallback install commands for frequently failing tools (Python/go alternates).
+- Added retries for parallel install operations and increased clone concurrency.
+- Identity-focused tools (maigret, socialscan, twint, h8mail, instaloader, etc.) are now part of pipx/backup installation paths.
 
 ---
 

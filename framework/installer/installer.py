@@ -236,7 +236,29 @@ PIPX_TOOLS: List[str] = [
     "social-analyzer",
     "wafw00f",
     "bloodhound",
+    "maigret",
+    "sherlock-project",
+    "socialscan",
+    "twint",
+    "h8mail",
+    "phoneinfoga",
+    "instaloader",
 ]
+
+# Backup installation commands used when primary install path fails.
+INSTALL_BACKUP_COMMANDS: Dict[str, List[List[str]]] = {
+    "social-analyzer": [["python3", "-m", "pip", "install", "social-analyzer"]],
+    "holehe": [["python3", "-m", "pip", "install", "holehe"]],
+    "trufflehog": [["python3", "-m", "pip", "install", "trufflehog"]],
+    "gitleaks": [["go", "install", "github.com/gitleaks/gitleaks/v8@latest"]],
+    "maigret": [["python3", "-m", "pip", "install", "maigret"]],
+    "sherlock-project": [["python3", "-m", "pip", "install", "sherlock-project"]],
+    "socialscan": [["python3", "-m", "pip", "install", "socialscan"]],
+    "twint": [["python3", "-m", "pip", "install", "twint"]],
+    "h8mail": [["python3", "-m", "pip", "install", "h8mail"]],
+    "phoneinfoga": [["go", "install", "github.com/sundowndev/phoneinfoga/cmd/phoneinfoga@latest"]],
+    "instaloader": [["python3", "-m", "pip", "install", "instaloader"]],
+}
 
 
 class Installer:
@@ -363,6 +385,7 @@ class Installer:
             names=GO_TOOLS,
             concurrency=5,
             timeout=300,
+            retries=1,
         )
         for t, r in zip(GO_TOOLS, results):
             self._results.append(r)
@@ -397,6 +420,8 @@ class Installer:
             names=PIPX_TOOLS,
             concurrency=4,
             timeout=300,
+            retries=1,
+            fallback_commands=INSTALL_BACKUP_COMMANDS,
         )
         for r in results:
             self._results.append(r)
@@ -426,7 +451,7 @@ class Installer:
                 else:
                     commands.append(["git", "clone", "--depth=1", repo_url, str(dest)])
                 names.append(repo_name)
-            results = await self._parallel_run(commands, names=names, concurrency=10, timeout=120)
+            results = await self._parallel_run(commands, names=names, concurrency=12, timeout=120, retries=1)
             for r in results:
                 self._results.append(r)
             all_results[cat] = results
@@ -581,6 +606,8 @@ echo "[+] Recon pipeline complete → $outdir"
         names: Optional[List[str]] = None,
         concurrency: int = 10,
         timeout: int = 300,
+        retries: int = 0,
+        fallback_commands: Optional[Dict[str, List[List[str]]]] = None,
     ) -> List[InstallResult]:
         sem = asyncio.Semaphore(concurrency)
         names = names or [" ".join(c) for c in commands]
@@ -588,6 +615,18 @@ echo "[+] Recon pipeline complete → $outdir"
         async def _task(cmd: List[str], name: str) -> InstallResult:
             async with sem:
                 ok, err = await self._run(cmd, timeout=timeout)
+                attempts = 0
+                while not ok and attempts < retries:
+                    attempts += 1
+                    ok, err = await self._run(cmd, timeout=timeout)
+
+                if not ok and fallback_commands and name in fallback_commands:
+                    for backup_cmd in fallback_commands[name]:
+                        ok, backup_err = await self._run(backup_cmd, timeout=timeout)
+                        err = backup_err if not ok else ""
+                        if ok:
+                            break
+
                 if not ok:
                     log.warning(f"  ✗ {name}: {err[:80]}")
                 else:
