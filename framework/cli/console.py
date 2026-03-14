@@ -10,6 +10,8 @@ import cmd
 import json
 import shutil
 import sys
+from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 try:
@@ -92,7 +94,7 @@ class RTFConsole(cmd.Cmd):
     """
 
     intro = ""
-    prompt = "\n[RTF] > "
+    prompt = "\nrtf > "
 
     def __init__(self):
         super().__init__()
@@ -100,6 +102,8 @@ class RTFConsole(cmd.Cmd):
         self._active_module_path: Optional[str] = None
         self._active_options: Dict[str, Any] = {}
         self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._history: List[str] = []
+        self._spool_file: Optional[Path] = None
 
     # ── startup ────────────────────────────────────────────────────────
     def start(self):
@@ -142,7 +146,7 @@ class RTFConsole(cmd.Cmd):
             meta = self._active_module.info()
             _con.print(f"[bold green]Using module:[/bold green] {path}")
             _con.print(f"[dim]{meta.get('description', '')}[/dim]")
-            RTFConsole.prompt = f"\n[RTF: [red]{path}[/red]] > "
+            RTFConsole.prompt = f"\nrtf ({path}) > "
         except Exception as exc:
             _con.print(f"[red]Error:[/red] {exc}")
 
@@ -155,7 +159,7 @@ class RTFConsole(cmd.Cmd):
         self._active_module = None
         self._active_module_path = None
         self._active_options = {}
-        RTFConsole.prompt = "\n[RTF] > "
+        RTFConsole.prompt = "\nrtf > "
 
     def do_set(self, arg: str):
         """set <option> <value>  — set an option on the active module"""
@@ -305,6 +309,7 @@ class RTFConsole(cmd.Cmd):
 
     def do_run(self, arg: str):
         """run  — execute the active module with current options"""
+        self._history.append(f"run {arg}".strip())
         self._execute_active()
 
     do_exploit = do_run  # Metasploit alias
@@ -334,6 +339,7 @@ class RTFConsole(cmd.Cmd):
 
     def do_search(self, arg: str):
         """search <query>  — search modules by name/description/category"""
+        self._history.append(f"search {arg}".strip())
         if not arg.strip():
             _con.print("[red]Usage: search <query>[/red]")
             return
@@ -427,6 +433,7 @@ class RTFConsole(cmd.Cmd):
 
     def do_install(self, arg: str):
         """install <tool_name>  — install a tool from the registry"""
+        self._history.append(f"install {arg}".strip())
         name = arg.strip()
         if not name:
             _con.print("[red]Usage: install <tool_name>[/red]")
@@ -442,8 +449,64 @@ class RTFConsole(cmd.Cmd):
 
     def do_reload(self, _):
         """reload  — hot-reload all modules from disk"""
+        self._history.append("reload")
         count = module_loader.load_all()
         _con.print(f"[green]Reloaded {count} modules[/green]")
+
+    def do_unset(self, arg: str):
+        """unset <option>  — clear current module option value"""
+        if not self._active_module:
+            _con.print("[yellow]No module selected.[/yellow]")
+            return
+        key = arg.strip()
+        if not key:
+            _con.print("[red]Usage: unset <option>[/red]")
+            return
+        if key in self._active_options:
+            del self._active_options[key]
+            _con.print(f"[green]Unset {key}[/green]")
+        else:
+            _con.print(f"[yellow]{key} not set[/yellow]")
+
+    def do_options(self, _):
+        """options  — metasploit-style alias for: show options"""
+        self._show_options()
+
+    def do_save(self, arg: str):
+        """save <file.json>  — save active module + options as a resource file"""
+        path = arg.strip()
+        if not path:
+            _con.print("[red]Usage: save <file.json>[/red]")
+            return
+        payload = {
+            "module": self._active_module_path,
+            "options": self._active_options,
+            "saved_at": datetime.utcnow().isoformat(),
+        }
+        Path(path).write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        _con.print(f"[green]Saved resource file:[/green] {path}")
+
+    def do_load(self, arg: str):
+        """load <file.json>  — load module/options resource file"""
+        path = arg.strip()
+        if not path:
+            _con.print("[red]Usage: load <file.json>[/red]")
+            return
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        module = data.get("module")
+        if module:
+            self.do_use(module)
+        for k, v in (data.get("options") or {}).items():
+            self._active_options[k] = v
+        _con.print(f"[green]Loaded:[/green] {path}")
+
+    def do_history(self, _):
+        """history  — show recent console commands"""
+        if not self._history:
+            _con.print("[dim]No command history.[/dim]")
+            return
+        for idx, item in enumerate(self._history[-100:], 1):
+            _con.print(f"  {idx:3d}  {item}")
 
     def do_jobs(self, _):
         """jobs  — show recent jobs"""
