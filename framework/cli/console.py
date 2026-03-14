@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import cmd
 import json
+import readline
 import shutil
 import sys
 from typing import Any, Dict, List, Optional
@@ -100,6 +101,8 @@ class RTFConsole(cmd.Cmd):
         self._active_module_path: Optional[str] = None
         self._active_options: Dict[str, Any] = {}
         self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._global_options: Dict[str, Any] = {}
+        self._history: List[str] = []
 
     # ── startup ────────────────────────────────────────────────────────
     def start(self):
@@ -120,11 +123,19 @@ class RTFConsole(cmd.Cmd):
         _con.print(f"[green]✓[/green] Tools registered: [bold]{len(tool_registry.list_all())}[/bold]  "
                    f"(installed: {len(tool_registry.list_installed())})")
 
+        readline.parse_and_bind("tab: complete")
         self._loop = asyncio.new_event_loop()
         try:
             self.cmdloop()
         finally:
             self._loop.close()
+
+
+    def precmd(self, line: str) -> str:
+        line = line.strip()
+        if line:
+            self._history.append(line)
+        return line
 
     # ── module management ─────────────────────────────────────────────
 
@@ -138,7 +149,9 @@ class RTFConsole(cmd.Cmd):
             cls = module_loader.get(path)
             self._active_module = cls()
             self._active_module_path = path
-            self._active_options = {}
+            self._active_options = dict(self._global_options)
+            if self._global_options:
+                self._active_module.set_options(self._global_options)
             meta = self._active_module.info()
             _con.print(f"[bold green]Using module:[/bold green] {path}")
             _con.print(f"[dim]{meta.get('description', '')}[/dim]")
@@ -174,8 +187,31 @@ class RTFConsole(cmd.Cmd):
         except Exception as exc:
             _con.print(f"[red]Error:[/red] {exc}")
 
+
+    def do_unset(self, arg: str):
+        """unset <option>  — clear option on active module"""
+        if not self._active_module:
+            _con.print("[yellow]No module selected.[/yellow]")
+            return
+        key = arg.strip()
+        if not key:
+            _con.print("[red]Usage: unset <option>[/red]")
+            return
+        self._active_options.pop(key, None)
+        _con.print(f"[green]unset[/green] {key}")
+
+    def do_setg(self, arg: str):
+        """setg <option> <value>  — set global option applied to all modules"""
+        parts = arg.split(None, 1)
+        if len(parts) != 2:
+            _con.print("[red]Usage: setg <option> <value>[/red]")
+            return
+        key, val = parts
+        self._global_options[key] = val
+        _con.print(f"[green]global[/green] {key} => {val}")
+
     def do_show(self, arg: str):
-        """show options|modules|categories|findings|jobs"""
+        """show options|modules|categories|findings|jobs|workflows|tools|history"""
         arg = arg.strip().lower()
         if arg in ("", "options"):
             self._show_options()
@@ -187,8 +223,14 @@ class RTFConsole(cmd.Cmd):
             self._show_findings()
         elif arg == "jobs":
             self._show_jobs()
+        elif arg == "workflows":
+            self.do_workflows("")
+        elif arg == "tools":
+            self.do_tools("")
+        elif arg == "history":
+            self.do_history("")
         else:
-            _con.print("[red]Usage: show [options|modules|categories|findings|jobs][/red]")
+            _con.print("[red]Usage: show [options|modules|categories|findings|jobs|workflows|tools|history][/red]")
 
     def _show_options(self):
         if not self._active_module:
@@ -316,7 +358,7 @@ class RTFConsole(cmd.Cmd):
         _con.print(f"[bold cyan]Executing:[/bold cyan] {self._active_module_path}")
         try:
             result = self._loop.run_until_complete(
-                self._active_module.execute(self._active_options)
+                self._active_module.execute({**self._global_options, **self._active_options})
             )
             if result.success:
                 _con.print(f"[green]✓ Success[/green] | elapsed={result.elapsed:.2f}s | findings={len(result.findings)}")
@@ -379,7 +421,7 @@ class RTFConsole(cmd.Cmd):
 
         _con.print(f"[bold cyan]Running workflow:[/bold cyan] {wf_name}")
         try:
-            result = self._loop.run_until_complete(wf.run(opts))
+            result = self._loop.run_until_complete(wf.run(output_dir=None))
             _con.print(
                 f"[{'green' if result.success else 'red'}]"
                 f"{'✓' if result.success else '✗'} Workflow done[/]"
@@ -439,6 +481,24 @@ class RTFConsole(cmd.Cmd):
             _con.print(f"[red]✗ Failed to install {name}[/red]")
 
     # ── misc ──────────────────────────────────────────────────────────
+
+
+    def do_history(self, _):
+        """history — show recent console commands"""
+        for i, cmd_line in enumerate(self._history[-200:], start=max(1, len(self._history) - 199)):
+            _con.print(f"  [dim]{i:4}[/dim] {cmd_line}")
+
+    def do_save(self, arg: str):
+        """save [path] — persist runtime config"""
+        path = arg.strip() or None
+        config.save(path)
+        _con.print("[green]Configuration saved[/green]")
+
+    def do_load(self, arg: str):
+        """load [path] — reload configuration"""
+        path = arg.strip() or None
+        config.load(path if path else None)
+        _con.print("[green]Configuration loaded[/green]")
 
     def do_reload(self, _):
         """reload  — hot-reload all modules from disk"""

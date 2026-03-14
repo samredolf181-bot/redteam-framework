@@ -239,6 +239,43 @@ PIPX_TOOLS: List[str] = [
 ]
 
 
+GO_FALLBACKS: Dict[str, List[List[str]]] = {
+    "github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest": [["go", "install", "github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest"]],
+    "github.com/projectdiscovery/httpx/cmd/httpx@latest": [["go", "install", "github.com/projectdiscovery/httpx/cmd/httpx@latest"]],
+    "github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest": [["go", "install", "github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest"]],
+}
+
+PIPX_FALLBACKS: Dict[str, List[List[str]]] = {
+    "social-analyzer": [["pipx", "install", "social-analyzer", "--force"], ["pipx", "install", "social-analyzer", "--pip-args", "--upgrade", "--force"]],
+    "holehe": [["pipx", "install", "holehe", "--force"], ["python3", "-m", "pip", "install", "--user", "holehe"]],
+    "bloodhound": [["pipx", "install", "bloodhound", "--force"], ["python3", "-m", "pip", "install", "--user", "bloodhound"]],
+}
+
+# Identity-fusion supportive tooling
+PIPX_TOOLS.extend([
+    "instaloader",
+    "twint",
+    "h8mail",
+    "emailrep",
+    "waybackpack",
+    "metagoofil",
+    "crosslinked",
+    "socialscan",
+    "linkylady",
+])
+
+GITHUB_REPOS.setdefault("osint", []).extend([
+    "https://github.com/thewhiteh4t/nexfil",
+    "https://github.com/sundowndev/phoneinfoga",
+    "https://github.com/p1ngul1n0/blackbird",
+    "https://github.com/soxoj/maigret",
+])
+
+if "libimage-exiftool-perl" not in APT_PACKAGES:
+    APT_PACKAGES.append("libimage-exiftool-perl")
+
+
+
 class Installer:
     """
     Framework installer. Replaces the monolithic bash installer while
@@ -259,6 +296,7 @@ class Installer:
         self._logs_dir = Path(config.get("logs_dir"))
         self._scripts_dir = Path(config.get("scripts_dir"))
         self._results: List[InstallResult] = []
+        self._failed_commands: List[Dict[str, Any]] = []
 
     # ── main entry ────────────────────────────────────────────────────
 
@@ -305,6 +343,9 @@ class Installer:
         self._create_vuln_db()
         # Generate recon pipeline script
         self._create_recon_pipeline()
+
+        # Recovery helpers
+        self._create_recovery_script()
 
         # Summary
         ok = sum(1 for r in self._results if r.success)
@@ -357,15 +398,27 @@ class Installer:
             log.warning("go not found — skipping Go tools")
             return []
         log.info(f"Installing {len(GO_TOOLS)} Go tools")
-        # Run up to 5 go-installs concurrently
+        # Slight speed boost with higher concurrency + retries
         results = await self._parallel_run(
             [["go", "install", t] for t in GO_TOOLS],
             names=GO_TOOLS,
-            concurrency=5,
+            concurrency=8,
             timeout=300,
+            retries=1,
         )
-        for t, r in zip(GO_TOOLS, results):
-            self._results.append(r)
+
+        for tool, result in zip(GO_TOOLS, results):
+            if not result.success:
+                fallback_cmds = GO_FALLBACKS.get(tool, [])
+                for fb in fallback_cmds:
+                    ok, err = await self._run(fb, timeout=300)
+                    if ok:
+                        result = InstallResult(tool, True, "")
+                        break
+                    self._record_failure(tool, fb, err)
+            if not result.success:
+                self._record_failure(tool, ["go", "install", tool], result.error)
+            self._results.append(result)
         return results
 
     # ── Rust ──────────────────────────────────────────────────────────
@@ -395,11 +448,21 @@ class Installer:
         results = await self._parallel_run(
             [["pipx", "install", t, "--force"] for t in PIPX_TOOLS],
             names=PIPX_TOOLS,
-            concurrency=4,
+            concurrency=6,
             timeout=300,
+            retries=1,
         )
-        for r in results:
-            self._results.append(r)
+        for tool, result in zip(PIPX_TOOLS, results):
+            if not result.success:
+                for fb in PIPX_FALLBACKS.get(tool, []):
+                    ok, err = await self._run(fb, timeout=300)
+                    if ok:
+                        result = InstallResult(tool, True, "")
+                        break
+                    self._record_failure(tool, fb, err)
+            if not result.success:
+                self._record_failure(tool, ["pipx", "install", tool, "--force"], result.error)
+            self._results.append(result)
         return results
 
     # ── GitHub repos ──────────────────────────────────────────────────
@@ -581,6 +644,7 @@ echo "[+] Recon pipeline complete → $outdir"
         names: Optional[List[str]] = None,
         concurrency: int = 10,
         timeout: int = 300,
+        retries: int = 0,
     ) -> List[InstallResult]:
         sem = asyncio.Semaphore(concurrency)
         names = names or [" ".join(c) for c in commands]
@@ -588,6 +652,10 @@ echo "[+] Recon pipeline complete → $outdir"
         async def _task(cmd: List[str], name: str) -> InstallResult:
             async with sem:
                 ok, err = await self._run(cmd, timeout=timeout)
+                attempt = 0
+                while not ok and attempt < retries:
+                    attempt += 1
+                    ok, err = await self._run(cmd, timeout=timeout)
                 if not ok:
                     log.warning(f"  ✗ {name}: {err[:80]}")
                 else:
@@ -596,6 +664,31 @@ echo "[+] Recon pipeline complete → $outdir"
 
         tasks = [_task(cmd, name) for cmd, name in zip(commands, names)]
         return list(await asyncio.gather(*tasks, return_exceptions=False))
+
+    def _record_failure(self, tool_name: str, cmd: List[str], error: str) -> None:
+        self._failed_commands.append({
+            "tool": tool_name,
+            "cmd": cmd,
+            "error": error,
+        })
+
+    def _create_recovery_script(self) -> None:
+        script = self._scripts_dir / "installer-recovery.sh"
+        lines = [
+            "#!/usr/bin/env bash",
+            "set -euo pipefail",
+            "",
+            "echo '[+] Running installer recovery commands'",
+        ]
+        for item in self._failed_commands:
+            cmd = " ".join(item.get("cmd", []))
+            lines.append(f"echo '[*] retry {item.get('tool')}'")
+            lines.append(f"{cmd} || true")
+        if not self._failed_commands:
+            lines.append("echo 'No failed commands recorded in last installer run.'")
+        script.write_text("\n".join(lines) + "\n")
+        script.chmod(0o755)
+
 
 
 async def run_installer(

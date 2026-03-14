@@ -171,6 +171,29 @@ TOOL_CATALOGUE: List[Dict[str, Any]] = [
 ]
 
 
+EXTRA_SOCMINT_TOOLS: List[Dict[str, Any]] = [
+    {"name": "osintgram", "category": ToolCategory.OSINT, "install_type": InstallType.GIT, "binary": "osintgram", "repo_url": "https://github.com/Datalux/Osintgram", "description": "Instagram OSINT framework"},
+    {"name": "twint", "category": ToolCategory.OSINT, "install_type": InstallType.PIPX, "binary": "twint", "install_cmd": "pipx install twint", "description": "Twitter intelligence collector"},
+    {"name": "recon-ng", "category": ToolCategory.OSINT, "install_type": InstallType.GIT, "binary": "recon-ng", "repo_url": "https://github.com/lanmaster53/recon-ng", "description": "Recon framework with workspace support"},
+    {"name": "namechk", "category": ToolCategory.OSINT, "install_type": InstallType.PIPX, "binary": "namechk", "install_cmd": "pipx install namechk", "description": "Username availability checks"},
+    {"name": "h8mail", "category": ToolCategory.OSINT, "install_type": InstallType.PIPX, "binary": "h8mail", "install_cmd": "pipx install h8mail", "description": "Email breach search"},
+    {"name": "emailrep", "category": ToolCategory.OSINT, "install_type": InstallType.PIPX, "binary": "emailrep", "install_cmd": "pipx install emailrep", "description": "Email reputation lookup"},
+    {"name": "instaloader", "category": ToolCategory.OSINT, "install_type": InstallType.PIPX, "binary": "instaloader", "install_cmd": "pipx install instaloader", "description": "Instagram data extractor"},
+    {"name": "nexfil", "category": ToolCategory.OSINT, "install_type": InstallType.GIT, "binary": "nexfil", "repo_url": "https://github.com/thewhiteh4t/nexfil", "description": "Username intel framework"},
+    {"name": "socialscan", "category": ToolCategory.OSINT, "install_type": InstallType.PIPX, "binary": "socialscan", "install_cmd": "pipx install socialscan", "description": "Social account scanner"},
+    {"name": "ghunt", "category": ToolCategory.OSINT, "install_type": InstallType.GIT, "binary": "ghunt", "repo_url": "https://github.com/mxrch/GHunt", "description": "Google account OSINT"},
+    {"name": "waybackpack", "category": ToolCategory.OSINT, "install_type": InstallType.PIPX, "binary": "waybackpack", "install_cmd": "pipx install waybackpack", "description": "Historical capture retrieval"},
+    {"name": "metagoofil", "category": ToolCategory.OSINT, "install_type": InstallType.PIPX, "binary": "metagoofil", "install_cmd": "pipx install metagoofil", "description": "Metadata extraction from indexed files"},
+    {"name": "crosslinked", "category": ToolCategory.OSINT, "install_type": InstallType.PIPX, "binary": "crosslinked", "install_cmd": "pipx install crosslinked", "description": "LinkedIn OSINT username harvesting"},
+    {"name": "exiftool", "category": ToolCategory.OSINT, "install_type": InstallType.APT, "binary": "exiftool", "apt_package": "libimage-exiftool-perl", "description": "Image metadata extraction"},
+    {"name": "linkylady", "category": ToolCategory.OSINT, "install_type": InstallType.GIT, "binary": "linkylady", "repo_url": "https://github.com/m8sec/linky-lady", "description": "Linked profile relationship analysis"},
+]
+
+for _extra in EXTRA_SOCMINT_TOOLS:
+    if not any(t.get("name") == _extra.get("name") for t in TOOL_CATALOGUE):
+        TOOL_CATALOGUE.append(_extra)
+
+
 class ToolRegistry:
     """
     Central registry for all framework tools.
