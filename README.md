@@ -287,6 +287,23 @@ python -m pytest tests/ -v
 python tests/test_framework.py
 ```
 
+
+## Merge-conflict helper (Version 3 branch)
+
+If GitHub reports conflicts on the V3 branch for:
+- `README.md`
+- `SOCMINT_IDENTITY_OPERATIONS_GUIDE.md`
+- `framework/modules/osint/identity_fusion.py`
+- `tests/test_identity_fusion_module.py`
+
+you can resolve them locally with:
+
+```bash
+scripts/resolve_v3_conflicts.sh --check
+scripts/resolve_v3_conflicts.sh --apply
+git commit -m "Resolve V3 merge conflicts"
+```
+
 ## Expansion planning
 
 - `REPOSITORY_UPGRADE_IDEAS.md` → prioritized improvement backlog.
